@@ -457,3 +457,47 @@ export const inviteTeamMember = validatedActionWithUser(
     return { success: 'Invitation sent successfully' };
   }
 );
+
+const updateTeamNameSchema = z.object({
+  name: z.string().trim().min(1, 'Team name is required').max(100)
+});
+
+export const updateTeamName = validatedActionWithUser(
+  updateTeamNameSchema,
+  async (data, _, user) => {
+    const { name } = data;
+    const userWithTeam = await getUserWithTeam(user.id);
+
+    if (!userWithTeam?.teamId) {
+      return { error: 'User is not part of a team' };
+    }
+
+    const [membership] = await db
+      .select({ role: teamMembers.role })
+      .from(teamMembers)
+      .where(
+        and(
+          eq(teamMembers.userId, user.id),
+          eq(teamMembers.teamId, userWithTeam.teamId)
+        )
+      )
+      .limit(1);
+
+    if (membership?.role !== 'owner') {
+      return { error: 'Only team owners can rename the team' };
+    }
+
+    await db
+      .update(teams)
+      .set({ name, updatedAt: new Date() })
+      .where(eq(teams.id, userWithTeam.teamId));
+
+    await logActivity(
+      userWithTeam.teamId,
+      user.id,
+      ActivityType.UPDATE_TEAM_NAME
+    );
+
+    return { success: 'Team name updated successfully' };
+  }
+);
