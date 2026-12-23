@@ -10,10 +10,14 @@ import {
   CardFooter
 } from '@/components/ui/card';
 import { customerPortalAction } from '@/lib/payments/actions';
-import { useActionState } from 'react';
+import { useActionState, useEffect } from 'react';
 import { TeamDataWithMembers, User } from '@/lib/db/schema';
-import { removeTeamMember, inviteTeamMember } from '@/app/(login)/actions';
-import useSWR from 'swr';
+import {
+  removeTeamMember,
+  inviteTeamMember,
+  updateTeamName
+} from '@/app/(login)/actions';
+import useSWR, { mutate } from 'swr';
 import { Suspense } from 'react';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -21,11 +25,89 @@ import { Label } from '@/components/ui/label';
 import { Loader2, PlusCircle } from 'lucide-react';
 
 type ActionState = {
+  name?: string;
   error?: string;
   success?: string;
 };
 
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
+
+function TeamNameSkeleton() {
+  return (
+    <Card className="mb-8 h-[180px]">
+      <CardHeader>
+        <CardTitle>Team Name</CardTitle>
+      </CardHeader>
+    </Card>
+  );
+}
+
+function TeamName() {
+  const { data: teamData } = useSWR<TeamDataWithMembers>('/api/team', fetcher);
+  const { data: user } = useSWR<User>('/api/user', fetcher);
+  const isOwner = teamData?.teamMembers?.some(
+    (member) => member.user.id === user?.id && member.role === 'owner'
+  );
+  const [state, formAction, isPending] = useActionState<ActionState, FormData>(
+    updateTeamName,
+    {}
+  );
+
+  useEffect(() => {
+    if (state.success) {
+      mutate('/api/team');
+    }
+  }, [state]);
+
+  return (
+    <Card className="mb-8">
+      <CardHeader>
+        <CardTitle>Team Name</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form action={formAction} className="space-y-4">
+          <div>
+            <Label htmlFor="team-name" className="mb-2">
+              Name
+            </Label>
+            <Input
+              id="team-name"
+              name="name"
+              placeholder="Enter team name"
+              defaultValue={state.name ?? teamData?.name ?? ''}
+              maxLength={100}
+              required
+              disabled={!isOwner}
+            />
+          </div>
+          {state.error && <p className="text-red-500">{state.error}</p>}
+          {state.success && <p className="text-green-500">{state.success}</p>}
+          <Button
+            type="submit"
+            className="bg-orange-500 hover:bg-orange-600 text-white"
+            disabled={isPending || !isOwner}
+          >
+            {isPending ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              'Save Name'
+            )}
+          </Button>
+        </form>
+      </CardContent>
+      {!isOwner && (
+        <CardFooter>
+          <p className="text-sm text-muted-foreground">
+            You must be a team owner to rename the team.
+          </p>
+        </CardFooter>
+      )}
+    </Card>
+  );
+}
 
 function SubscriptionSkeleton() {
   return (
@@ -273,6 +355,9 @@ export default function SettingsPage() {
   return (
     <section className="flex-1 p-4 lg:p-8">
       <h1 className="text-lg lg:text-2xl font-medium mb-6">Team Settings</h1>
+      <Suspense fallback={<TeamNameSkeleton />}>
+        <TeamName />
+      </Suspense>
       <Suspense fallback={<SubscriptionSkeleton />}>
         <ManageSubscription />
       </Suspense>

@@ -358,6 +358,48 @@ export const updateAccount = validatedActionWithUser(
   }
 );
 
+const updateTeamNameSchema = z.object({
+  name: z.string().trim().min(1, 'Team name is required').max(100)
+});
+
+export const updateTeamName = validatedActionWithUser(
+  updateTeamNameSchema,
+  async (data, _, user) => {
+    const { name } = data;
+    const userWithTeam = await getUserWithTeam(user.id);
+
+    if (!userWithTeam?.teamId) {
+      return { name, error: 'User is not part of a team' };
+    }
+
+    // Check the team membership role; users.role is not specific to the team
+    const [membership] = await db
+      .select({ role: teamMembers.role })
+      .from(teamMembers)
+      .where(
+        and(
+          eq(teamMembers.userId, user.id),
+          eq(teamMembers.teamId, userWithTeam.teamId)
+        )
+      )
+      .limit(1);
+
+    if (membership?.role !== 'owner') {
+      return { name, error: 'Only team owners can rename the team' };
+    }
+
+    await Promise.all([
+      db
+        .update(teams)
+        .set({ name, updatedAt: new Date() })
+        .where(eq(teams.id, userWithTeam.teamId)),
+      logActivity(userWithTeam.teamId, user.id, ActivityType.UPDATE_TEAM)
+    ]);
+
+    return { name, success: 'Team name updated successfully.' };
+  }
+);
+
 const removeTeamMemberSchema = z.object({
   memberId: z.number()
 });
